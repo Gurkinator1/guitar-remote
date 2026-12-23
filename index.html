@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Guitar remote test</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0 auto; padding: 20px; max-width: 480px; background: #15171a; color: #e8e6e1; font: 17px/1.45 system-ui, sans-serif; }
+  h1 { font-size: 22px; margin: 0 0 16px; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; margin: 20px 0; }
+  dt { color: #a3a7ad; }
+  dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  button { width: 100%; border: 0; border-radius: 12px; font: inherit; font-weight: 600; background: #e0a53b; color: #15171a; padding: 16px; }
+  button:disabled { background: #33373d; color: #a3a7ad; }
+  #press { height: 160px; touch-action: none; user-select: none; -webkit-user-select: none; }
+  #press.down { background: #fff; }
+</style>
+</head>
+<body>
+<h1>Guitar remote test</h1>
+<button id="start">Start</button>
+<dl>
+  <dt>Connection</dt><dd id="connection">not started</dd>
+  <dt>Local network</dt><dd id="permission">unknown</dd>
+  <dt>Gyro</dt><dd id="gyro">not started</dd>
+  <dt>Turn</dt><dd id="alpha">–</dd>
+  <dt>Tilt forward/back</dt><dd id="beta">–</dd>
+  <dt>Tilt left/right</dt><dd id="gamma">–</dd>
+  <dt>Readings per second</dt><dd id="rate">–</dd>
+  <dt>Round trip</dt><dd id="rtt">–</dd>
+</dl>
+<button id="press" disabled>Test button</button>
+<script type="module">
+import { encode, target } from "./osc.js";
+const $ = (id) => document.getElementById(id);
+const show = (id, text) => { $(id).textContent = text; };
+const url = target(location.hash);
+let socket, seq = 0, skipped = 0, readings = 0, started = false;
+
+const open = () => socket?.readyState === WebSocket.OPEN;
+const send = (...message) => { if (open()) socket.send(encode(...message)); };
+
+async function permission() {
+  for (const name of ["local-network", "local-network-access"]) {
+    try {
+      show("permission", (await navigator.permissions.query({ name })).state);
+      return;
+    } catch { /* this browser does not know the name */ }
+  }
+  show("permission", "not reported by this browser");
+}
+
+function connect() {
+  show("connection", "connecting…");
+  try {
+    socket = new WebSocket(url);
+  } catch (e) {
+    show("connection", `blocked by the browser: ${e.name}`);
+    return;
+  }
+  socket.binaryType = "arraybuffer";
+  let opened = false;
+  socket.onopen = () => {
+    opened = true;
+    show("connection", "connected");
+    $("press").disabled = false;
+    permission();
+  };
+  // Only pings come back, unchanged; their time is the last 8 bytes.
+  socket.onmessage = ({ data }) => {
+    const rtt = performance.now() - new DataView(data).getFloat64(data.byteLength - 8);
+    show("rtt", `${rtt.toFixed(1)} ms`);
+    send("/test/rtt", "f", [rtt]);
+  };
+  socket.onclose = ({ code }) => {
+    show("connection", `${opened ? "lost" : "failed"} (code ${code}), retrying…`);
+    $("press").disabled = true;
+    permission();
+    setTimeout(connect, 2000);
+  };
+}
+
+function onTilt({ alpha, beta, gamma }) {
+  if (alpha === null || beta === null || gamma === null) return;
+  readings++;
+  show("gyro", "working");
+  show("alpha", `${alpha.toFixed(1)}°`);
+  show("beta", `${beta.toFixed(1)}°`);
+  show("gamma", `${gamma.toFixed(1)}°`);
+  if (!open()) return;
+  // Old readings are useless, so do not queue more behind a stalled link.
+  if (socket.bufferedAmount > 512) { skipped++; return; }
+  send("/test/gyro", "idfffi", [seq++, performance.now(), alpha, beta, gamma, skipped]);
+}
+
+async function keepAwake() {
+  try { await navigator.wakeLock.request("screen"); } catch { /* the screen may turn off */ }
+}
+
+$("start").onclick = () => {
+  started = true;
+  $("start").disabled = true;
+  show("start", "Running");
+  if (!isSecureContext) show("gyro", "needs HTTPS");
+  else {
+    show("gyro", "waiting for data…");
+    addEventListener("deviceorientation", onTilt);
+    setTimeout(() => { if (!readings) show("gyro", "no data (sensors blocked or missing)"); }, 3000);
+  }
+  keepAwake();
+  connect();
+  setInterval(() => { show("rate", readings); readings = 0; }, 1000);
+  setInterval(() => send("/test/ping", "d", [performance.now()]), 500);
+};
+document.addEventListener("visibilitychange", () => {
+  if (started && document.visibilityState === "visible") keepAwake();
+});
+
+const press = (down) => {
+  if ($("press").classList.toggle("down", down) !== down) return;
+  send("/button/1", "f", [down ? 1 : 0]);
+};
+$("press").onpointerdown = (e) => { $("press").setPointerCapture(e.pointerId); press(true); };
+$("press").onlostpointercapture = () => press(false);
+$("press").oncontextmenu = (e) => e.preventDefault();
+
+if (!url) {
+  $("start").disabled = true;
+  show("connection", "Scan the QR code shown by the receiver");
+}
+permission();
+</script>
+</body>
+</html>
