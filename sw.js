@@ -1,5 +1,5 @@
 // One cache per version, filled completely or not at all. See README, "Releasing".
-const VERSION = "d6c009800fd1";
+const VERSION = "f73ec328a493";
 const FILES = [
   "index.html", "style.css", "main.js", "connection.js", "link.js", "osc.js", "pads.js",
   "settings.js", "tilt.js", "tilt-stream.js", "update.js", "manifest.webmanifest",

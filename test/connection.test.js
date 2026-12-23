@@ -214,3 +214,13 @@ test("a failure while the permission prompt is open is not blamed on the compute
   await t.clock.advance(1);
   assert.equal(t.connection.state(), "unreachable");
 });
+
+test("a computer that was reached before is unreachable, whatever the permission says", async () => {
+  const t = setup("prompt");
+  t.connection.setTarget("ws://a");
+  t.connection.start();
+  t.socket().accept();
+  t.socket().drop();
+  await t.clock.advance(1);
+  assert.equal(t.connection.state(), "unreachable");
+});

@@ -18,6 +18,7 @@ export function createConnection({ WebSocket, timers = globalThis, now, permissi
   let failed = false;
   let denied = false;
   let asking = false;
+  let reached = false; // connected to this computer before, so it was allowed
   let waiting = null; // when the oldest unanswered ping was sent
   let rtt = null;
   let last = "";
@@ -70,6 +71,7 @@ export function createConnection({ WebSocket, timers = globalThis, now, permissi
       if (ws !== socket) return;
       timers.clearTimeout(limit);
       failed = denied = false;
+      reached = true;
       delay = FIRST_DELAY;
       pinger = timers.setInterval(ping, PING_EVERY);
       ping();
@@ -111,7 +113,7 @@ export function createConnection({ WebSocket, timers = globalThis, now, permissi
     permission().then((answer) => {
       if (target !== url || isOpen()) return;
       denied = answer === "denied";
-      asking = answer === "prompt";
+      asking = answer === "prompt" && !reached;
       emit();
     });
   }
@@ -127,7 +129,7 @@ export function createConnection({ WebSocket, timers = globalThis, now, permissi
     state,
     setTarget(next) {
       url = next;
-      failed = denied = false;
+      failed = denied = reached = false;
       delay = FIRST_DELAY;
       connect();
     },
